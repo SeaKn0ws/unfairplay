@@ -5,3 +5,9 @@
 *.capture/
 *.recovery/
 fairplay-enrollment.bin
+
+model-keys.json
+app-keys.json
+
+# Private Kestrel model-key exports
+*.keyring

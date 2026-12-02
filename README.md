@@ -73,6 +73,72 @@ Decrypt another IPA:
 The default model directory is inside the user configuration directory. Set
 `UNFAIRPLAY_MODEL_DIR` or pass `--model` to use another location.
 
+### Export modelKey and App key
+
+Print model keys with their algorithms and IV sources, and write the same JSON:
+
+```sh
+./unfairplay export-model-key --output model-keys.json
+```
+
+Add a matching SINF to also decode and export its App key:
+
+```sh
+./unfairplay export-model-key --sinf /private/path/App.sinf --output app-keys.json
+```
+
+Use `--model /private/path/fairplay-enrollment.bin` to select a model file. The
+default is the saved model directory. Without `--sinf`, a directory exports all
+models; with it, the existing provider selects exactly one matching model by
+selector and decoded private structure. Mismatches and ambiguous models fail
+without publishing keys. Output defaults to `model-keys.json`, uses mode 0600,
+and never replaces an existing file.
+
+The `unfairplay-model-keys-v2` JSON contains:
+
+- `models[].model_key_hex`: 16-byte model AES key, in 32 lowercase hex characters.
+- `models[].model_key_cipher`: algorithm, data source, transforms, IV source,
+  and actual `iv_hex` when decoding a CBC-format SINF.
+- `models[].app_key_hex`: 16-byte `innerKey` from the decoded private `key ` atom
+  (only with `--sinf`; not the encoded LogicalKey).
+- `models[].app_key_usage`: App key algorithm, page-key derivation, page size,
+  page cipher, and page IV source.
+- Model version/hash/selector, and SINF hash/selector when supplied.
+
+For Kestrel's original-IPA direct-v2 profile, export a keyring instead of
+transcribing a key into random selectors:
+
+```sh
+unfairplay export-model-key --format kestrel-keyring \
+  --model /private/path/fairplay-enrollment.bin --output /private/path/model.keyring
+```
+
+This writes the exact model `user`/`key` selectors and `model_key_hex` to a new
+mode-0600 keyring. Only a nonsecret validation summary is printed. Add `--sinf`
+to select and check a matching license. The profile requires a selector-bound
+v2 model, zero whitening and identity input tables; other models are rejected
+because a 16-byte key alone would lose required decoding transforms. This
+export does not validate page tables, IPA ciphertext or native launch.
+
+For model v1/v2, priv uses AES-128-CBC. The IV is its first 16 bytes **after**
+whitening/inputDecode; current recovery produces zero whitening and identity
+tables, so its IV is simply raw `priv[0:16]`. An optional 8-byte zero trailer is
+outside the ciphertext; this is not PKCS#7 padding. V3 instead decrypts separate
+AES-128 blocks and applies model output transforms, with no CBC IV. The model
+version is not the SINF format version. These are the model decoding paths, not
+the separate macOS credential wrapper.
+
+The App key is the effective AES-128 key inside the custom page-key derivation.
+The derived page key decrypts a 4096-byte code page with AES-128-CBC; its IV comes
+from that page's SUPF/SUPP record bytes `[16:32]`, not either SINF `iviv` atom.
+This command does not read SUPF/SUPP or output actual page IVs. See `pagekey.go`
+for the AES/block-fold derivation and `decrypt.go` for page CBC processing.
+
+`validation_scope` states the checks performed: model parsing, or SINF selector
+and decoded private structure. Export does not verify SINF signatures,
+SUPF/SUPP envelopes, or a complete IPA. Keep JSON files and terminal output
+private. No real keys or SINF fixtures belong in the repository.
+
 ### Export enrollment now, choose an IPA later
 
 On an already enrolled Mac, export the enrollment without supplying an installed
